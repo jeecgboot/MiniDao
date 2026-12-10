@@ -252,25 +252,43 @@ public class JSqlServerPagesHelper49 {
      * @return
      */
     protected Select wrapSetOperationList(SetOperationList setOperationList) {
-        //获取最后一个plainSelect
-        Select setSelectBody = setOperationList.getSelects().get(setOperationList.getSelects().size() - 1);
-        if (!(setSelectBody instanceof PlainSelect)) {
-            throw new PageException("目前无法处理该SQL，您可以将该SQL发送给abel533@gmail.com协助作者解决!");
-        }
-        PlainSelect plainSelect = (PlainSelect) setSelectBody;
+        //update-begin---author:wangshuai ---date:20261209  for：【LHZP-3253】SQL Server 下带 UNION 的数据集分页报错：外层列取了最后一个分支的列，UNION 的列名以第一个分支为准------------
+        List<Select> selects = setOperationList.getSelects();
         PlainSelect selectBody = new PlainSelect();
-        List<SelectItem<?>> selectItems = getSelectItems(plainSelect);
+        //外层查询列取第一个分支（UNION 结果集的列名由第一个分支决定），第一个分支不是普通查询时用 *
+        PlainSelect firstSelect = unwrapPlainSelect(selects.get(0));
+        List<SelectItem<?>> selectItems = firstSelect != null ? getSelectItems(firstSelect) : Collections.singletonList(new SelectItem<>(new AllColumns()));
         selectBody.setSelectItems(selectItems);
 
         //设置fromIterm
         FromItem fromItem = new ParenthesedSelect().withAlias(new Alias(WRAP_TABLE)).withSelect(setOperationList);
         selectBody.setFromItem(fromItem);
-        //order by
-        if (isNotEmptyList(plainSelect.getOrderByElements())) {
-            selectBody.setOrderByElements(plainSelect.getOrderByElements());
-            plainSelect.setOrderByElements(null);
+        //order by：UNION 末尾的 ORDER BY 挂在 SetOperationList 上，移到外层，派生表里不允许 ORDER BY
+        if (isNotEmptyList(setOperationList.getOrderByElements())) {
+            selectBody.setOrderByElements(setOperationList.getOrderByElements());
+            setOperationList.setOrderByElements(null);
+        } else {
+            Select lastSelect = selects.get(selects.size() - 1);
+            if (lastSelect instanceof PlainSelect && isNotEmptyList(((PlainSelect) lastSelect).getOrderByElements())) {
+                selectBody.setOrderByElements(((PlainSelect) lastSelect).getOrderByElements());
+                ((PlainSelect) lastSelect).setOrderByElements(null);
+            }
         }
         return selectBody;
+        //update-end---author:wangshuai ---date:20261209  for：【LHZP-3253】SQL Server 下带 UNION 的数据集分页报错：外层列取了最后一个分支的列，UNION 的列名以第一个分支为准------------
+    }
+
+    /**
+     * 取出普通查询，带括号的分支 (select ...) 拆掉括号，其它类型返回 null
+     *
+     * @param select
+     * @return
+     */
+    private PlainSelect unwrapPlainSelect(Select select) {
+        while (select instanceof ParenthesedSelect) {
+            select = ((ParenthesedSelect) select).getSelect();
+        }
+        return select instanceof PlainSelect ? (PlainSelect) select : null;
     }
 
     /**
@@ -356,6 +374,10 @@ public class JSqlServerPagesHelper49 {
             if (JSqlSubSelectBody49.getItemSelectBody(withItem) != null) {
                 processSelectBody(JSqlSubSelectBody49.getItemSelectBody(withItem), level + 1);
             }
+        //update-begin---author:wangshuai ---date:20261209  for：【LHZP-3253】UNION 分支带括号 (select ...) union (select ...) 时类型转换报错------------
+        } else if (selectBody instanceof ParenthesedSelect) {
+            processSelectBody(((ParenthesedSelect) selectBody).getSelect(), level);
+        //update-end---author:wangshuai ---date:20261209  for：【LHZP-3253】UNION 分支带括号 (select ...) union (select ...) 时类型转换报错------------
         } else {
             SetOperationList operationList = (SetOperationList) selectBody;
             if (operationList.getSelects() != null && operationList.getSelects().size() > 0) {
