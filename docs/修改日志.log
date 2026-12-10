@@ -221,3 +221,7 @@ src/test/java/WhereDirectiveTest.java(+)
 src/test/resources/whereDirective/WhereDirectiveTest_condition.sql(+)
 src/test/resources/whereDirective/WhereDirectiveTest_list.sql(+)
 --author:wangshuai ---date:2026-11-11  for：【LHZP-2745】积木报表 1=1的写法去掉: 增加类似 mybatis的 where属性 --
+
+--author:wangshuai ---date:2026-12-09  for：【LHZP-3253】SQL Server 下带 UNION 的数据集分页/数据预览报错，外层取了最后一个分支的列--
+src/main/java/org/jeecgframework/minidao/sqlparser/impl/util/v49/JSqlServerPagesHelper49.java
+--author:wangshuai ---date:2026-12-09  for：【LHZP-3253】SQL Server 下带 UNION 的数据集分页/数据预览报错，外层取了最后一个分支的列--

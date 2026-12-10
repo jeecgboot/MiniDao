@@ -95,6 +95,47 @@ public class JSqlParserUtilsTest {
         System.out.println("分页SQL5：" + MiniDaoUtil.createPageSql(dbUrl, sql5, 1, 20));
         System.out.println();
     }
+
+    /**
+     * 测试 SQLServer 带 UNION 的分页 SQL 生成：外层列取第一个分支，ORDER BY 移到外层
+     * for 【LHZP-3253】SQL Server 下带 UNION 的数据集分页报错
+     */
+    @Test
+    public void testSqlserverUnionCreatePageSql() {
+        String dbUrl = "jdbc:sqlserver://192.168.1.188:1433;SelectMethod=cursor;DatabaseName=jeecgbootbpm";
+        // {原SQL, 外层期望的查询列}
+        String[][] cases = new String[][]{
+                // 别名只写在第一个分支（改前外层取 realname，报 207）
+                {"select username as uname from sys_user union all select realname from sys_user", "SELECT TOP 10 uname FROM"},
+                // 常量，后面分支没写别名（改前外层取 'D2', '李医生'，报 8155）
+                {"select 'D1' as id,'张医生' as name union all select 'D2','李医生'", "SELECT TOP 10 id, name FROM"},
+                // 带表前缀和别名，第二个分支列名不同
+                {"select u.id, u.realname as name from sys_user u union select d.id, d.depart_name from sys_depart d", "SELECT TOP 10 id, name FROM"},
+                // 全部是 *
+                {"select * from sys_user union all select * from sys_user", "SELECT TOP 10 * FROM"},
+                // 分支带括号（改前抛异常）
+                {"(select username from sys_user) union (select realname from sys_user)", "SELECT TOP 10 username FROM"},
+                // 括号分支里带 ORDER BY
+                {"(select username from sys_user order by username) union all (select realname from sys_user)", "SELECT TOP 10 username FROM"},
+                // 末尾带 ORDER BY（改前 ORDER BY 留在派生表里报错）
+                {"select username as uname, realname as rname from sys_user union all select realname, username from sys_user order by uname", "SELECT TOP 10 uname, rname FROM"},
+                // 带命名参数
+                {"select username as uname from sys_user where sex = :sex union all select realname from sys_user", "SELECT TOP 10 uname FROM"},
+                // 三个分支
+                {"select username as uname from sys_user union all select realname from sys_user union select phone from sys_user", "SELECT TOP 10 uname FROM"},
+        };
+        for (String[] c : cases) {
+            String pageSql = MiniDaoUtil.createPageSql(dbUrl, c[0], 1, 10);
+            System.out.println("原SQL：" + c[0]);
+            System.out.println("分页SQL：" + pageSql);
+            System.out.println();
+            Assert.assertTrue("外层查询列不对：" + pageSql, pageSql.startsWith(c[1]));
+            Assert.assertFalse("ORDER BY 不能留在 UNION 派生表里：" + pageSql, pageSql.matches("(?is).*ORDER BY \\w+\\) AS WRAP_OUTER_TABLE.*"));
+        }
+        // 末尾 ORDER BY 要移到 ROW_NUMBER() OVER 里
+        String orderSql = MiniDaoUtil.createPageSql(dbUrl, cases[6][0], 1, 10);
+        Assert.assertTrue(orderSql, orderSql.contains("ROW_NUMBER() OVER (ORDER BY uname)"));
+    }
     
     
     
